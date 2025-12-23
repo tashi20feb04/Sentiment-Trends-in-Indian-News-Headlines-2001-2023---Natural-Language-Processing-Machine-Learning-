@@ -1,0 +1,79 @@
+
+import pandas as pd
+import matplotlib.pyplot as plt
+from nltk.sentiment import SentimentIntensityAnalyzer
+from transformers import pipeline
+from tqdm import tqdm
+
+tqdm.pandas()  # Enable progress bars for pandas apply
+
+# Example: df should have columns: 'headline', 'date', 'category'
+# df = pd.read_csv("news_headlines.csv")
+# Make sure 'date' is in datetime format
+df['date'] = pd.to_datetime(df['date'])
+df['year'] = df['date'].dt.year  # Extract year for aggregation
+
+sia = SentimentIntensityAnalyzer()
+
+# Calculate VADER sentiment scores
+df['vader_score'] = df['headline'].progress_apply(lambda x: sia.polarity_scores(str(x))['compound'])
+
+
+# Load RoBERTa pipeline
+sentiment_pipeline = pipeline(
+    "sentiment-analysis",
+    model="cardiffnlp/twitter-roberta-base-sentiment"
+)
+
+# Sample for computational efficiency
+sample_df = df.sample(50000, random_state=42)
+
+def roberta_score(text):
+    result = sentiment_pipeline(str(text))[0]
+    label = result['label']
+    confidence = result['score']
+    
+    if label == 'POSITIVE':
+        return confidence
+    elif label == 'NEGATIVE':
+        return -confidence
+    else:  # NEUTRAL
+        return 0
+
+
+sample_df['roberta_score'] = sample_df['headline'].progress_apply(roberta_score)
+
+
+
+yearly_vader = df.groupby('year')['vader_score'].mean()
+
+sample_df['year'] = sample_df['date'].dt.year
+yearly_roberta = sample_df.groupby('year')['roberta_score'].mean()
+
+
+plt.figure(figsize=(12,5))
+plt.plot(yearly_vader.index, yearly_vader.values, label='VADER', color='blue', marker='o')
+plt.plot(yearly_roberta.index, yearly_roberta.values, label='RoBERTa', color='orange', marker='o')
+plt.title("Year-wise Sentiment Trend")
+plt.xlabel("Year")
+plt.ylabel("Average Sentiment Score")
+plt.legend()
+plt.grid(True)
+plt.show()
+
+
+category_vader = df.groupby('category')['vader_score'].mean().sort_values()
+
+category_roberta = sample_df.groupby('category')['roberta_score'].mean().sort_values()
+
+# Plot category-wise trend
+plt.figure(figsize=(10,5))
+category_vader.plot(kind='bar', color='skyblue', edgecolor='black', label='VADER')
+category_roberta.plot(kind='bar', color='orange', edgecolor='black', alpha=0.7, label='RoBERTa')
+plt.title("Category-wise Sentiment Comparison")
+plt.xlabel("Category")
+plt.ylabel("Average Sentiment Score")
+plt.xticks(rotation=45)
+plt.legend()
+plt.grid(axis='y', alpha=0.7)
+plt.show()
